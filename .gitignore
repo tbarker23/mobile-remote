@@ -1,0 +1,40 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Runtime files
+*.log
+*.pid
+*.sqlite
+*.db
+*.swp
+*.swo
+
+# Credentials and local configuration
+.env
+.env.*
+.remote-auth
+.android/
+adbkey
+adbkey.pub
+*.pem
+*.key
+*.nmconnection
+secrets/
+local-config/
+
+# Backups
+original/
+*.backup
+*.bak
+*.pre-*
+*-backup
+*.port-backup
+*.dns-backup
+*.auth-backup
+
+# OS files
+.DS_Store

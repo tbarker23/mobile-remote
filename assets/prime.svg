@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 180 80">
+        <rect width="180" height="80" rx="13" fill="#142c46"/>
+        
+        <text x="90" y="41"
+            fill="#55c7ff"
+            font-family="Arial,sans-serif"
+            font-size="24"
+            font-weight="bold"
+            text-anchor="middle"
+            dominant-baseline="middle">prime video</text>
+    </svg>

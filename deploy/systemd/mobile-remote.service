@@ -1,0 +1,17 @@
+[Unit]
+Description=Mobile Remote TV Controller
+Wants=network-online.target
+After=network-online.target avahi-daemon.service
+
+[Service]
+Type=simple
+User=tbarker
+WorkingDirectory=/home/tbarker/mobile-remote
+ExecStart=/home/tbarker/mobile-remote/.venv/bin/python -u mobile_server.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

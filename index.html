@@ -1,0 +1,897 @@
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10141d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Merlin Remote</title>
+<style>
+:root {
+    color-scheme:dark;
+    font-family:system-ui,-apple-system,sans-serif;
+    background:#10141d;
+    color:#edf2fa;
+}
+* {box-sizing:border-box}
+body {margin:0;padding:24px 16px 44px}
+main {max-width:460px;margin:auto}
+header {display:flex;justify-content:space-between;align-items:center;margin-bottom:22px}
+h1 {font-size:25px;margin:0;letter-spacing:-.7px}
+small,.muted {color:#96a4b9;font-size:12px}
+.panel {background:#1a2230;border:1px solid #2d384b;border-radius:23px;padding:16px;margin:13px 0}
+.row {display:flex;gap:10px;align-items:center}
+.row>button {flex:1}
+.btn {
+    appearance:none;
+    border:1px solid #38455b;
+    border-radius:16px;
+    background:#273246;
+    color:#f4f7ff;
+    font:inherit;
+    font-weight:600;
+    min-height:52px;
+    cursor:pointer;
+    touch-action:manipulation;
+    -webkit-tap-highlight-color:transparent;
+}
+.btn:active {transform:scale(.96);background:#415778}
+.btn:disabled {opacity:.4}
+.primary {background:#315bd8;border-color:#5079fa}
+.danger {background:#5a2932;border-color:#84414d}
+.full {width:100%}
+.section-title {font-size:11px;color:#96a4b9;text-transform:uppercase;letter-spacing:.12em;margin:0 0 12px}
+.icon {width:23px;height:23px;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.rooms {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.room {text-align:left;padding:13px;min-width:0;background:#1a2230;border:1px solid #2d384b;border-radius:18px;color:inherit;cursor:pointer}
+.room.selected {background:#263b65;border-color:#5079fa}
+.room strong {display:block;margin:9px 0 3px}
+.room small {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.room-top {display:flex;align-items:center;justify-content:space-between}
+.online {color:#75e3b2}
+.offline {color:#ffb2a9}
+.status {font-size:11px}
+.now-playing {display:flex;gap:13px;align-items:center;min-height:80px}
+.now-playing img {width:92px;border-radius:11px}
+.now-info {flex:1;min-width:0;overflow-wrap:anywhere}
+#current-app {font-size:18px;font-weight:700}
+#current-channel {font-size:15px;margin-top:4px}
+#current-title {font-size:12px;color:#96a4b9;margin-top:4px}
+#playback {font-size:12px;color:#75e3b2;margin-top:7px}
+.rule {height:1px;background:#354054;margin:16px 0}
+.volume-head {display:flex;justify-content:space-between;align-items:center}
+#volume-number {font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
+input[type=range] {width:100%;accent-color:#6489ff;height:30px;margin:10px 0}
+#touchpad {
+    height:145px;
+    background:#222e40;
+    border:1px solid #38455b;
+    border-radius:19px;
+    margin:12px 0 17px;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    gap:7px;
+    touch-action:none;
+    user-select:none;
+    -webkit-user-select:none;
+    cursor:pointer;
+    color:#b9c5d6;
+}
+#touchpad.active {background:#31466a}
+#touchpad .icon {width:32px;height:32px}
+.dpad {display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%;max-width:228px;margin:0 auto 17px}
+.dpad .btn {width:100%;aspect-ratio:1;min-height:0}
+.dpad .icon {width:28px;height:28px}
+.apps {display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.app {border:1px solid #38455b;padding:0;background:#273246;border-radius:12px;overflow:hidden;cursor:pointer;min-width:0;touch-action:manipulation}
+.app img {display:block;width:100%;height:auto}
+.app.active {border-color:#75e3b2;box-shadow:0 0 0 1px #75e3b2}
+.app:active {transform:scale(.96)}
+select {width:100%;min-height:52px;padding:12px;border:1px solid #38455b;border-radius:15px;background:#273246;color:#edf2fa;font:inherit;margin-bottom:11px}
+#sleep-countdown {text-align:center;font-size:34px;font-weight:700;color:#75e3b2;font-variant-numeric:tabular-nums}
+.hint {text-align:center;font-size:12px;color:#96a4b9;line-height:1.5}
+#feedback {text-align:center;min-height:20px;font-size:12px;color:#75e3b2;overflow-wrap:anywhere}
+footer {text-align:center;font-size:12px;color:#74859d;margin-top:22px}
+button:focus-visible,select:focus-visible,input:focus-visible,#touchpad:focus-visible {outline:2px solid #91adff;outline-offset:3px}
+[hidden] {display:none}
+</style>
+</head>
+<body>
+<main>
+<header>
+    <div>
+        <h1>✦ Merlin Remote</h1>
+        <small>Home entertainment</small>
+    </div>
+    <span id="server-status" class="status">● Checking</span>
+</header>
+
+<div class="rooms">
+    
+    
+</div>
+
+<section class="panel">
+    <p class="section-title">Now Playing</p>
+    <div class="now-playing">
+        <img id="current-logo" alt="" hidden>
+        <div class="now-info">
+            <div id="current-app">Checking TV...</div>
+            <div id="current-channel"></div>
+            <div id="current-title"></div>
+            <div id="playback"></div>
+        </div>
+    </div>
+    <div class="rule"></div>
+    <div class="volume-head">
+        <span class="section-title" style="margin:0">Volume</span>
+        <span id="volume-number">—</span>
+    </div>
+    <input type="range" id="volume" min="0" max="100" value="0" aria-label="TV volume" disabled>
+    <div class="row">
+        <button class="btn" data-key="volume_down" aria-label="Volume down" data-icon="minus"></button>
+        <button class="btn" data-key="mute" id="mute" aria-label="Mute" data-icon="mute"></button>
+        <button class="btn" data-key="volume_up" aria-label="Volume up" data-icon="plus"></button>
+    </div>
+    <p class="hint" id="audio-output" style="margin-bottom:0"></p>
+</section>
+
+<div class="row">
+    <button class="btn danger" data-key="power" aria-label="Power" data-icon="power"></button>
+    <button class="btn" data-key="input" aria-label="Input" data-icon="input"></button>
+    <button class="btn" data-key="settings" aria-label="Settings" data-icon="settings"></button>
+</div>
+
+<section class="panel">
+    <div class="row">
+        <button class="btn" data-key="back" aria-label="Back" data-icon="back"></button>
+        <button class="btn" data-key="home" aria-label="Home" data-icon="home"></button>
+        <button class="btn" data-key="menu" aria-label="Menu" data-icon="menu"></button>
+    </div>
+
+    <div id="touchpad" role="button" tabindex="0" aria-label="Swipe to navigate, tap to select">
+        <span data-icon="hand"></span>
+        <strong>Swipe to navigate</strong>
+        <small>Tap to select</small>
+    </div>
+
+    <div class="dpad">
+        <span></span>
+        <button class="btn" data-key="up" aria-label="Up" data-icon="up"></button>
+        <span></span>
+        <button class="btn" data-key="left" aria-label="Left" data-icon="left"></button>
+        <button class="btn primary" data-key="ok">OK</button>
+        <button class="btn" data-key="right" aria-label="Right" data-icon="right"></button>
+        <span></span>
+        <button class="btn" data-key="down" aria-label="Down" data-icon="down"></button>
+        <span></span>
+    </div>
+
+    <div class="row">
+        <button class="btn" data-key="rewind" aria-label="Rewind" data-icon="rewind"></button>
+        <button class="btn primary" data-key="play_pause" aria-label="Play or pause" data-icon="play"></button>
+        <button class="btn" data-key="forward" aria-label="Fast forward" data-icon="forward"></button>
+    </div>
+
+    <div class="row" style="margin-top:10px">
+        <button class="btn" data-key="channel_down">⌄ CH</button>
+        <button class="btn" data-key="channel_up">CH ⌃</button>
+    </div>
+</section>
+
+<section class="panel">
+    <p class="section-title">Apps</p>
+    <div class="apps" id="apps"></div>
+</section>
+
+<section class="panel">
+    <p class="section-title">Sleep Timer · <span id="sleep-room"></span></p>
+    <div id="sleep-countdown">--:--</div>
+    <p id="sleep-description" class="hint">No active sleep timer</p>
+
+    <select id="sleep-duration" aria-label="Sleep duration">
+        <option value="15">15 minutes</option>
+        <option value="30">30 minutes</option>
+        <option value="45">45 minutes</option>
+        <option value="60" selected>1 hour</option>
+        <option value="90">1 hour 30 minutes</option>
+        <option value="120">2 hours</option>
+        <option value="180">3 hours</option>
+        <option value="240">4 hours</option>
+    </select>
+
+    <div class="row">
+        <button class="btn primary" id="sleep-start">☾ Start Timer</button>
+        <button class="btn danger" id="sleep-cancel">Cancel</button>
+    </div>
+</section>
+
+<button class="btn danger full" id="kill">✕ Kill All Apps</button>
+<button class="btn danger full" id="both-off" style="margin-top:12px">⏻ Both TVs Off</button>
+
+<p id="feedback" aria-live="polite"></p>
+<footer>✦ Powered by Merlin · v2.0</footer>
+</main>
+
+
+<style>
+#mobile-devices {
+    display:grid;
+    gap:10px;
+    margin:12px 0;
+}
+#mobile-devices .room {
+    width:100%;
+    text-align:left;
+    padding:14px;
+}
+#scan-network {
+    width:100%;
+    margin-bottom:10px;
+    min-height:44px;
+}
+#scan-status {
+    font-size:12px;
+    opacity:.75;
+}
+</style>
+<script>
+
+const $ = id => document.getElementById(id);
+
+const icons = {
+    tv:'<rect x="2" y="3" width="20" height="15" rx="2"/><path d="M8 22h8M12 18v4"/>',
+    power:'<path d="M12 2v10M6 5a9 9 0 1 0 12 0"/>',
+    input:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M1 12h14m-4-4 4 4-4 4"/>',
+    settings:'<circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="9"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/>',
+    back:'<path d="m9 4-6 6 6 6M3 10h11a6 6 0 0 1 0 12"/>',
+    home:'<path d="m3 10 9-8 9 8v11h-6v-7H9v7H3z"/>',
+    menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
+    up:'<path d="m5 15 7-7 7 7"/>',
+    down:'<path d="m5 9 7 7 7-7"/>',
+    left:'<path d="m15 5-7 7 7 7"/>',
+    right:'<path d="m9 5 7 7-7 7"/>',
+    plus:'<path d="M12 5v14M5 12h14"/>',
+    minus:'<path d="M5 12h14"/>',
+    mute:'<path d="M3 9v6h4l5 5V4L7 9zM16 9l6 6m0-6-6 6"/>',
+    rewind:'<path d="m12 5-10 7 10 7zM22 5l-10 7 10 7z" fill="currentColor"/>',
+    forward:'<path d="m2 5 10 7-10 7zM12 5l10 7-10 7z" fill="currentColor"/>',
+    play:'<path d="m4 4 10 8-10 8z" fill="currentColor"/><path d="M17 5v14M21 5v14"/>',
+    hand:'<path d="M8 13V5a2 2 0 0 1 4 0v7-2a2 2 0 0 1 4 0v2-1a2 2 0 0 1 4 0v5a7 7 0 0 1-7 7h-1a7 7 0 0 1-6-4l-3-5a2 2 0 0 1 3-2z"/>'
+};
+
+document.querySelectorAll('[data-icon]').forEach(el => {
+    el.innerHTML =
+        '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' +
+        icons[el.dataset.icon] + '</svg>';
+    if (el.getAttribute('aria-label')) {
+        el.title = el.getAttribute('aria-label');
+    }
+});
+
+const apps = {
+    youtube_tv:'YouTube TV',
+    youtube:'YouTube',
+    netflix:'Netflix',
+    prime:'Prime Video',
+    disney:'Disney+',
+    hulu:'Hulu',
+    peacock:'Peacock',
+    spotify:'Spotify',
+    apple_tv:'Apple TV'
+};
+
+
+const rooms = [];
+const devices = {};
+let deviceBusy = false;
+
+const discoveryPanel = document.createElement('section');
+discoveryPanel.innerHTML = `
+    <h3>Discovered Devices</h3>
+    <button id="scan-network">Scan Network</button>
+    <div id="scan-status">Discovering devices...</div>
+    <div id="mobile-devices"></div>
+`;
+
+document.body.prepend(discoveryPanel);
+
+const live = {};
+const sleeps = {};
+
+let tv = null;
+
+let liveBusy = false;
+let sleepBusy = false;
+let volumeDragging = false;
+let volumePending = false;
+let pending = 0;
+let refreshTimer;
+
+async function send(path,data={},target=tv) {
+
+    if (!target && path !== '/api/scan') {
+        $('feedback').textContent = 'Connect to a TV first';
+        return null;
+    }
+    pending++;
+
+    $('feedback').textContent = 'Sending...';
+    $('feedback').style.color = '#75e3b2';
+
+    try {
+        const response = await fetch(path,{
+            method:'POST',
+            headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({...data,tv:target})
+        });
+
+        const result = await response.json();
+
+        if (response.ok === false || result.ok === false) {
+            throw Error(result.error || 'Request failed');
+        }
+
+        $('feedback').textContent = result.message || '✓ Sent';
+
+        if (navigator.vibrate) navigator.vibrate(10);
+
+        return result;
+
+    } catch(error) {
+        $('feedback').textContent = 'Error: '+error.message;
+        $('feedback').style.color = '#ffb2a9';
+        return null;
+
+    } finally {
+        pending--;
+        clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(refreshLive,800);
+    }
+}
+
+function choose(room) {
+    tv = room;
+    localStorage.setItem('remote-tv',room);
+
+    rooms.forEach(r =>
+        $(r).classList.toggle('selected',r===room)
+    );
+
+    $('sleep-room').textContent =
+        devices[room]?.name || room;
+
+    const saved = localStorage.getItem('sleep-duration-'+room);
+    const allowed = ['15','30','45','60','90','120','180','240'];
+
+    $('sleep-duration').value =
+        allowed.includes(saved) ? saved : '60';
+
+    volumeDragging = false;
+    $('feedback').textContent = '';
+
+    renderLive();
+    renderSleep();
+    refreshLive();
+    refreshSleep();
+}
+
+rooms.forEach(room => {
+    $(room).onclick = () => choose(room);
+});
+
+Object.entries(apps).forEach(([key,name]) => {
+    const button = document.createElement('button');
+    button.className = 'app';
+    button.dataset.app = key;
+    button.title = name;
+    button.setAttribute('aria-label',name);
+
+    const img = document.createElement('img');
+    img.src = '/assets/'+key+'.svg';
+    img.alt = name;
+
+    button.append(img);
+    button.onclick = () => send('/api/app',{app:key});
+    $('apps').append(button);
+});
+
+document.querySelectorAll('[data-key]').forEach(button => {
+    button.onclick = () =>
+        send('/api/key',{key:button.dataset.key});
+});
+
+function renderLive() {
+    rooms.forEach(room => {
+        const d = live[room] || {};
+        const power = $(room+'-power');
+
+        power.textContent = d.online === true
+            ? '● '+(d.power || 'Online')
+            : d.online === false ? '● Offline' : 'Checking';
+
+        power.className = 'status '+
+            (d.online ? 'online' :
+             d.online===false ? 'offline' : '');
+
+        $(room+'-app').textContent =
+            d.online ? d.app_name || '—' : '—';
+    });
+
+    const d = live[tv] || {};
+
+    $('current-app').textContent =
+        d.online === false ? 'TV Offline' :
+        d.power === 'Standby' ? 'Standby' :
+        d.app_name || (d.online ? 'Unknown app' : 'Checking TV...');
+
+    $('current-channel').textContent = d.channel || '';
+    $('current-title').textContent = d.title || d.subtitle || '';
+    $('playback').textContent = d.playback || '';
+
+    $('current-logo').hidden = Boolean(d.app && apps[d.app]) === false;
+
+    if (d.app && apps[d.app]) {
+        $('current-logo').src = '/assets/'+d.app+'.svg';
+    }
+
+    if (volumeDragging === false && volumePending === false) {
+        $('volume').disabled =
+            d.online === false || Number.isFinite(d.volume) === false;
+
+        if (Number.isFinite(d.volume)) {
+            $('volume').value = d.volume;
+            $('volume-number').textContent =
+                d.muted ? 'Muted' : d.volume+'%';
+        } else {
+            $('volume-number').textContent = '—';
+        }
+    }
+
+    $('mute').classList.toggle('primary',d.muted===true);
+
+    $('audio-output').textContent = d.audio_output
+        ? 'Audio: '+d.audio_output.replace(/hdmi_arc|hmdi_arc/gi,'HDMI ARC')
+        : '';
+
+    document.querySelectorAll('[data-app]').forEach(button => {
+        button.classList.toggle(
+            'active',Boolean(d.online && d.app===button.dataset.app)
+        );
+    });
+}
+
+async function refreshLive() {
+    if (!tv || document.hidden || liveBusy || pending) return;
+
+    liveBusy = true;
+
+    try {
+        await Promise.all(rooms.map(async room => {
+            const response = await fetch(
+                '/api/live?tv='+room,{cache:'no-store'}
+            );
+
+            if (response.ok === false) throw Error('Status unavailable');
+
+            const result = await response.json();
+
+            if (result.loading === true) return;
+
+            live[room] = result;
+        }));
+
+        $('server-status').textContent = '● Connected';
+        $('server-status').className = 'status online';
+
+    } catch(error) {
+        $('server-status').textContent = '● Unavailable';
+        $('server-status').className = 'status offline';
+
+    } finally {
+        liveBusy = false;
+        renderLive();
+    }
+}
+
+$('volume').addEventListener('pointerdown',() => {
+    volumeDragging = true;
+});
+
+window.addEventListener('pointerup',() => {
+    volumeDragging = false;
+});
+
+window.addEventListener('pointercancel',() => {
+    volumeDragging = false;
+});
+
+$('volume').addEventListener('pointercancel',() => {
+    volumeDragging = false;
+    renderLive();
+});
+
+$('volume').addEventListener('input',() => {
+    volumeDragging = true;
+    $('volume-number').textContent = $('volume').value+'%';
+});
+
+$('volume').addEventListener('change',async () => {
+    const room = tv;
+    const value = Number($('volume').value);
+
+    volumeDragging = false;
+    volumePending = true;
+    $('volume').disabled = true;
+
+    const result = await send('/api/volume',{volume:value},room);
+
+    if (result) live[room] = {...live[room],...result};
+
+    volumePending = false;
+    volumeDragging = false;
+    renderLive();
+    refreshLive();
+});
+
+$('volume').addEventListener('blur',() => {
+    volumeDragging = false;
+});
+
+const pad = $('touchpad');
+let gesture = null;
+
+pad.addEventListener('pointerdown',event => {
+    if (event.isPrimary === false || event.button === 0 === false) return;
+
+    gesture = {
+        x:event.clientX,
+        y:event.clientY,
+        room:tv,
+        id:event.pointerId
+    };
+
+    pad.setPointerCapture(event.pointerId);
+    pad.classList.add('active');
+});
+
+pad.addEventListener('pointerup',event => {
+    if (gesture === null) return;
+    if (gesture.id === event.pointerId === false) return;
+
+    const dx = event.clientX-gesture.x;
+    const dy = event.clientY-gesture.y;
+    const distance = Math.max(Math.abs(dx),Math.abs(dy));
+
+    let key = 'ok';
+    let count = 1;
+
+    if (distance >= 22) {
+        key = Math.abs(dx)>Math.abs(dy)
+            ? dx>0?'right':'left'
+            : dy>0?'down':'up';
+
+        count = Math.min(5,Math.max(1,Math.floor(distance/55)));
+    }
+
+    send('/api/navigation',{key,count},gesture.room);
+
+    gesture = null;
+    pad.classList.remove('active');
+});
+
+pad.addEventListener('pointercancel',() => {
+    gesture = null;
+    pad.classList.remove('active');
+});
+
+pad.addEventListener('keydown',event => {
+    if (event.key==='Enter' || event.key===' ') {
+        event.preventDefault();
+        event.stopPropagation();
+        send('/api/key',{key:'ok'});
+    }
+});
+
+function formatTime(seconds) {
+    seconds = Math.max(0,Math.ceil(seconds));
+
+    const h = Math.floor(seconds/3600);
+    const m = Math.floor(seconds%3600/60);
+    const s = seconds%60;
+    const two = n => String(n).padStart(2,'0');
+
+    return (h ? two(h)+':' : '')+two(m)+':'+two(s);
+}
+
+function remaining(room) {
+    const d = sleeps[room];
+
+    return d && d.active
+        ? Math.max(0,(d.deadline-Date.now())/1000) : 0;
+}
+
+function renderSleep() {
+    rooms.forEach(room => {
+        $(room+'-timer').textContent = remaining(room)>0
+            ? '☾ '+formatTime(remaining(room)) : '';
+    });
+
+    const d = sleeps[tv] || {};
+
+    $('sleep-countdown').textContent =
+        d.active ? formatTime(remaining(tv)) : '--:--';
+
+    $('sleep-description').textContent =
+        d.error ? 'Sleep failed: '+d.error :
+        d.active ? 'TV will turn off automatically' :
+        'No active sleep timer';
+
+    $('sleep-cancel').disabled = Boolean(d.active) === false;
+}
+
+async function refreshSleep() {
+    if (!tv || document.hidden || sleepBusy) return;
+
+    sleepBusy = true;
+
+    try {
+        await Promise.all(rooms.map(async room => {
+            const response = await fetch(
+                '/api/sleep/status?tv='+room,
+                {cache:'no-store'}
+            );
+
+            const d = await response.json();
+
+            if (response.ok && d.ok === false === false) {
+                sleeps[room] = {
+                    ...d,
+                    deadline:Date.now()+Number(d.remaining || 0)*1000
+                };
+            }
+        }));
+
+    } catch(error) {
+        // Retain last known countdown.
+
+    } finally {
+        sleepBusy = false;
+        renderSleep();
+    }
+}
+
+$('sleep-duration').onchange = () => {
+    localStorage.setItem(
+        'sleep-duration-'+tv,$('sleep-duration').value
+    );
+};
+
+$('sleep-start').onclick = async () => {
+    const room = tv;
+    const minutes = Number($('sleep-duration').value);
+
+    const result = await send('/api/sleep/start',{minutes},room);
+
+    if (result) {
+        sleeps[room] = {
+            active:true,
+            deadline:Date.now()+minutes*60000
+        };
+        renderSleep();
+    }
+
+    refreshSleep();
+};
+
+$('sleep-cancel').onclick = async () => {
+    const room = tv;
+
+    if (await send('/api/sleep/cancel',{},room)) {
+        sleeps[room] = {active:false};
+        renderSleep();
+    }
+
+    refreshSleep();
+};
+
+$('kill').onclick = () => send('/api/kill');
+
+$('both-off').onclick = () => {
+    if (confirm('Turn off all connected televisions?')) {
+        send('/api/power/off-all');
+    }
+};
+
+document.addEventListener('keydown',event => {
+    if (event.target.closest('select,input,textarea,button,#touchpad')) return;
+
+    const keys = {
+        ArrowUp:'up',
+        ArrowDown:'down',
+        ArrowLeft:'left',
+        ArrowRight:'right',
+        Enter:'ok',
+        Escape:'back',
+        Backspace:'back',
+        ' ':'play_pause'
+    };
+
+    if (keys[event.key]) {
+        event.preventDefault();
+        send('/api/key',{key:keys[event.key]});
+    }
+});
+
+document.addEventListener('visibilitychange',() => {
+    if (document.hidden === false) {
+        refreshLive();
+        refreshSleep();
+    }
+});
+
+
+async function refreshDevices() {
+    if (deviceBusy || document.hidden) return;
+    deviceBusy = true;
+
+    try {
+        const response = await fetch('/api/devices', {
+            cache: 'no-store'
+        });
+
+        const data = await response.json();
+
+        $('scan-status').textContent = data.scanning
+            ? 'Scanning network...'
+            : data.error
+                ? data.error
+                : data.devices.length + ' devices discovered';
+
+        $('scan-network').disabled = data.scanning;
+
+        const container = $('mobile-devices');
+        container.replaceChildren();
+
+        rooms.length = 0;
+
+        for (const device of data.devices) {
+            const id = device.id;
+            devices[id] = device;
+
+            const connected = device.state === 'connected';
+
+            const button = document.createElement('button');
+            button.id = id;
+            button.className = 'room';
+
+            if (id === tv) {
+                button.classList.add('selected');
+            }
+
+            const name = document.createElement('strong');
+            name.textContent = device.name;
+
+            const address = document.createElement('small');
+            address.textContent = device.address;
+
+            const power = document.createElement('span');
+            power.id = id + '-power';
+            power.className = 'status';
+            power.textContent = connected
+                ? 'Connected'
+                : 'Tap to connect';
+
+            const app = document.createElement('small');
+            app.id = id + '-app';
+
+            const timer = document.createElement('small');
+            timer.id = id + '-timer';
+
+            button.append(
+                name,
+                document.createElement('br'),
+                address,
+                document.createElement('br'),
+                power,
+                document.createElement('br'),
+                app,
+                timer
+            );
+
+            if (connected) rooms.push(id);
+
+            button.onclick = async () => {
+                if (connected) {
+                    choose(id);
+                    return;
+                }
+
+                button.disabled = true;
+                power.textContent = 'Connecting... Check your TV';
+
+                $('scan-status').textContent =
+                    'Accept the debugging prompt on your TV';
+
+                try {
+                    const response = await fetch('/api/pair', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({tv:id})
+                    });
+
+                    const result = await response.json();
+
+                    if (!result.ok) {
+                        throw Error(result.error || 'Pairing failed');
+                    }
+
+                    devices[id] = result.device;
+                    tv = id;
+
+                    await refreshDevices();
+                    choose(id);
+
+                } catch(error) {
+                    $('feedback').textContent = error.message;
+                    power.textContent = 'Connection failed — retry';
+                } finally {
+                    button.disabled = false;
+                }
+            };
+
+            container.append(button);
+        }
+
+        if (!rooms.includes(tv)) {
+            tv = null;
+        }
+
+        if (!tv && rooms.length) {
+            const saved = localStorage.getItem('remote-tv');
+
+            choose(
+                rooms.includes(saved)
+                    ? saved
+                    : rooms[0]
+            );
+        }
+
+        renderLive();
+        renderSleep();
+
+    } catch(error) {
+        $('scan-status').textContent = error.message;
+    } finally {
+        deviceBusy = false;
+    }
+}
+
+$('scan-network').onclick = async () => {
+    $('scan-status').textContent = 'Scanning network...';
+
+    await fetch('/api/scan', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: '{}'
+    });
+
+    setTimeout(refreshDevices, 1000);
+};
+
+refreshDevices();
+setInterval(refreshDevices, 5000);
+
+
+setInterval(refreshLive,20000);
+setInterval(refreshSleep,5000);
+
+setInterval(() => {
+    if (document.hidden === false) renderSleep();
+},1000);
+</script>
+</body>
+</html>

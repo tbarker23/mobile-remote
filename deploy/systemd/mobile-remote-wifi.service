@@ -1,0 +1,14 @@
+[Unit]
+Description=Mobile Remote Wi-Fi Setup
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+Type=simple
+WorkingDirectory=/home/tbarker/mobile-remote/wifi-setup
+ExecStart=/home/tbarker/mobile-remote/.venv/bin/python -u setup.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

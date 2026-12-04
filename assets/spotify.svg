@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 180 80">
+        <rect width="180" height="80" rx="13" fill="#10251e"/>
+        <circle cx="32" cy="40" r="19" fill="#1ed760"/><g stroke="#10251e" stroke-width="3" fill="none" stroke-linecap="round"><path d="M20 34 Q32 29 44 36"/><path d="M22 40 Q32 36 42 42"/><path d="M24 46 Q32 43 40 48"/></g>
+        <text x="108" y="41"
+            fill="#1ed760"
+            font-family="Arial,sans-serif"
+            font-size="25"
+            font-weight="bold"
+            text-anchor="middle"
+            dominant-baseline="middle">Spotify</text>
+    </svg>
