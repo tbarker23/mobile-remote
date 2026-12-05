@@ -15,6 +15,10 @@ HOTSPOT_PASSWORD = "MobileRemote123"
 PROFILE = "mobile-remote-setup"
 
 LOCK = threading.Lock()
+SUBMIT_LOCK = threading.Lock()
+CONNECTING = False
+LAST_ERROR = ""
+NETWORK_CACHE = []
 
 
 def nm(*args, timeout=30):
@@ -54,6 +58,11 @@ def hotspot_active():
 
 def start_hotspot():
     if hotspot_active():
+        return
+
+    scan_networks()
+
+    if connected():
         return
 
     print("Starting WPA2 setup hotspot", flush=True)
@@ -119,39 +128,190 @@ def monitor():
         time.sleep(10)
 
 
-def connect_wifi(ssid, password):
-    with LOCK:
-        time.sleep(3)
+def target_connected(ssid):
+    if not connected():
+        return False
 
-        try:
+    result = nm(
+        "-t", "--escape", "no",
+        "-f", "ACTIVE,SSID",
+        "device", "wifi", "list",
+        "ifname", INTERFACE,
+        "--rescan", "no"
+    )
+
+    if "yes:" + ssid not in result.stdout.splitlines():
+        return False
+
+    ip = nm(
+        "-g", "IP4.ADDRESS",
+        "device", "show", INTERFACE
+    ).stdout.strip()
+
+    return bool(ip) and not ip.startswith("10.42.0.")
+
+
+def wait_connected(ssid, seconds=20):
+    deadline = time.monotonic() + seconds
+
+    while time.monotonic() < deadline:
+        if target_connected(ssid):
+            return True
+        time.sleep(2)
+
+    return False
+
+
+def scan_networks():
+    global NETWORK_CACHE
+
+    try:
+        result = nm(
+            "-t", "--escape", "no",
+            "-f", "SSID",
+            "device", "wifi", "list",
+            "ifname", INTERFACE,
+            "--rescan", "yes",
+            timeout=20
+        )
+
+        networks = sorted(set(
+            line.strip()
+            for line in result.stdout.splitlines()
+            if line.strip()
+            and line.strip() != HOTSPOT
+        ))
+
+        if networks:
+            NETWORK_CACHE = networks
+
+    except Exception:
+        pass
+
+
+def connect_wifi(ssid, password):
+    global CONNECTING, LAST_ERROR
+
+    try:
+        with LOCK:
+            time.sleep(3)
+
+            if target_connected(ssid):
+                return
+
             nm("connection", "down", PROFILE)
+            time.sleep(3)
+
+            # Reuse a successful automatic connection.
+            if wait_connected(ssid, 8):
+                LAST_ERROR = ""
+                print("Wi-Fi connected", flush=True)
+                return
+
+            scan_networks()
+
+            # Create a dedicated infrastructure profile.
+            import uuid
+            profile = "MobileRemote-" + uuid.uuid4().hex[:12]
 
             args = [
-                "--wait", "40",
-                "device", "wifi", "connect", ssid,
-                "ifname", INTERFACE
+                "connection", "add",
+                "type", "wifi",
+                "ifname", INTERFACE,
+                "con-name", profile,
+                "ssid", ssid,
+                "connection.autoconnect", "no",
+                "802-11-wireless.mode", "infrastructure",
+                "802-11-wireless.powersave", "2",
+                "ipv4.method", "auto"
             ]
 
             if password:
-                args += ["password", password]
+                args += [
+                    "802-11-wireless-security.key-mgmt",
+                    "wpa-psk",
+                    "802-11-wireless-security.psk",
+                    password,
+                    "802-11-wireless-security.psk-flags",
+                    "0"
+                ]
 
-            result = nm(*args, timeout=50)
+            result = nm(*args)
 
-            if result.returncode or not connected():
-                print("Wi-Fi connection failed", flush=True)
-                start_hotspot()
+            if result.returncode:
+                raise RuntimeError("Unable to create Wi-Fi profile")
+
+            for attempt in range(1, 4):
+                print(
+                    f"Wi-Fi connection attempt {attempt}/3",
+                    flush=True
+                )
+
+                result = nm(
+                    "--wait", "45",
+                    "connection", "up", profile,
+                    "ifname", INTERFACE,
+                    timeout=55
+                )
+
+                if wait_connected(ssid, 15):
+                    nm(
+                        "connection", "modify", profile,
+                        "connection.autoconnect", "yes",
+                        "connection.autoconnect-priority", "20"
+                    )
+
+                    LAST_ERROR = ""
+                    print("Wi-Fi connected", flush=True)
+
+                    subprocess.run([
+                        "systemctl", "restart",
+                        "mobile-remote.service"
+                    ])
+
+                    return
+
+                LAST_ERROR = (
+                    "Connection attempt failed. "
+                    "Check the network name and password."
+                )
+
+                print(
+                    "Wi-Fi activation exit code:",
+                    result.returncode,
+                    flush=True
+                )
+
+                time.sleep(3)
+
+            # Never tear down a successful connection.
+            if wait_connected(ssid, 10):
+                nm(
+                    "connection", "modify", profile,
+                    "connection.autoconnect", "yes"
+                )
+                LAST_ERROR = ""
                 return
 
-            print("Wi-Fi connected", flush=True)
+            nm("connection", "delete", profile)
 
-            subprocess.run([
-                "systemctl", "restart",
-                "mobile-remote.service"
-            ])
+            if not connected():
+                start_hotspot()
 
-        except Exception as exc:
-            print(str(exc), flush=True)
+    except Exception as exc:
+        LAST_ERROR = "Wi-Fi setup failed. Please try again."
+        print(
+            "Wi-Fi setup exception:",
+            type(exc).__name__,
+            flush=True
+        )
+
+        if not connected():
             start_hotspot()
+
+    finally:
+        with SUBMIT_LOCK:
+            CONNECTING = False
 
 
 def page(content):
@@ -192,6 +352,35 @@ label{font-weight:600}
 </div>
 </body>
 </html>"""
+
+
+@app.before_request
+def captive_portal():
+    from flask import request, redirect
+    from ipaddress import ip_address, ip_network
+
+    try:
+        client = ip_address(request.remote_addr)
+        local = client in ip_network("10.42.0.0/24")
+    except ValueError:
+        local = False
+
+    if not local or not hotspot_active():
+        return None
+
+    if request.method not in ("GET", "HEAD"):
+        return None
+
+    host = request.host.split(":")[0].lower()
+
+    if host not in ("10.42.0.1", "setup.mobileremote"):
+        return redirect("http://10.42.0.1/", code=302)
+
+    if request.path != "/":
+        return redirect("http://10.42.0.1/", code=302)
+
+    return None
+
 
 
 @app.before_request
@@ -257,6 +446,8 @@ def restrict_setup():
             return "Invalid origin", 403
 
 
+
+# MOBILE_REMOTE_CAPTIVE_PORTAL
 @app.get("/")
 def index():
     result = nm(
@@ -273,15 +464,24 @@ def index():
         if line.strip() and line.strip() != HOTSPOT
     ))
 
+    networks = sorted(set(networks + NETWORK_CACHE))
+
     options = "".join(
         '<option value="' + html.escape(n, quote=True) + '">'
         for n in networks
     )
 
-    return page("""
+    error = (
+        '<p style="color:#ff9999">' +
+        html.escape(LAST_ERROR) + '</p>'
+        if LAST_ERROR else ""
+    )
+
+    return page(error + """
 <h2>Connect to Wi-Fi</h2>
 <p>Choose or enter the name of your Wi-Fi network.</p>
-<form method="POST" action="/connect">
+<form method="POST" action="/connect"
+onsubmit="this.querySelector('button').disabled=true">
 <label>Wi-Fi network</label>
 <input name="ssid" list="networks"
        placeholder="Network name" required>
@@ -300,6 +500,7 @@ for future visits.</p>
 
 @app.post("/connect")
 def connect():
+    global CONNECTING
     ssid = request.form.get("ssid", "").strip()
     password = request.form.get("password", "")
 
@@ -308,6 +509,15 @@ def connect():
 
     if password and not 8 <= len(password) <= 63:
         return page("<h2>Invalid Wi-Fi password</h2>"), 400
+
+    with SUBMIT_LOCK:
+        if CONNECTING:
+            return page(
+                "<h2>Already connecting...</h2>"
+                "<p>Please wait for Wi-Fi setup to finish.</p>"
+            ), 202
+
+        CONNECTING = True
 
     threading.Thread(
         target=connect_wifi,
@@ -318,7 +528,7 @@ def connect():
     return page("""
 <h2>Connecting...</h2>
 <p>The setup hotspot will disconnect shortly.</p>
-<p>Wait about 60 seconds, then connect your phone
+<p>Allow up to 3 minutes, then connect your phone
 to the same Wi-Fi network.</p>
 <p>Open:</p>
 <a style="color:#91adff"

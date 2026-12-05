@@ -39,7 +39,7 @@ def disconnect(address):
                 pass
 
 
-def connect(address, auth_timeout=3000):
+def connect(address, auth_timeout=30):
     with get_lock(address):
         device = CONNECTIONS.get(address)
 
@@ -53,7 +53,7 @@ def connect(address, auth_timeout=3000):
         device = AdbDeviceTcp(
             host,
             int(port),
-            default_transport_timeout_s=3000
+            default_transport_timeout_s=30
         )
 
         try:
@@ -133,7 +133,7 @@ def identify(address):
         "shell",
         "getprop ro.product.manufacturer; "
         "getprop ro.product.model; "
-        "getprop ro.build.version.release"
+        "getprop ro.build.version.release; getprop ro.serialno"
     )
 
     if result.returncode:
@@ -148,5 +148,5 @@ def identify(address):
         "address": address,
         "manufacturer": lines[0],
         "model": lines[1],
-        "android": lines[2]
+        "android": lines[2], "serial": lines[3] if len(lines)>3 else ""
     }

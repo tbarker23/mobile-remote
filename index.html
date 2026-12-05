@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#10141d">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Merlin Remote</title>
+<title>Mobile Remote</title><link rel="apple-touch-icon" href="/assets/icon.png"><link rel="manifest" href="/manifest.webmanifest">
 <style>
 :root {
     color-scheme:dark;
@@ -95,16 +95,66 @@ select {width:100%;min-height:52px;padding:12px;border:1px solid #38455b;border-
 footer {text-align:center;font-size:12px;color:#74859d;margin-top:22px}
 button:focus-visible,select:focus-visible,input:focus-visible,#touchpad:focus-visible {outline:2px solid #91adff;outline-offset:3px}
 [hidden] {display:none}
+body{background:radial-gradient(ellipse at top,#25334d,#10141d 55%);padding-top:max(24px,env(safe-area-inset-top))}.dpad{gap:3px;max-width:240px;border-radius:50%;padding:10px;background:#111925;border:1px solid #40506a}.dpad .btn{border-radius:50%;background:#26354c}.dpad .primary{background:#4268e8}.panel{box-shadow:0 8px 24px #0002}#mobile-devices{grid-template-columns:repeat(2,minmax(0,1fr))}input[type=text]{width:100%;background:#273246;color:white;border:1px solid #40506a;border-radius:12px;padding:12px;font:inherit}a{text-decoration:none}
+</style>
+
+<style>
+.device-card {
+    position: relative;
+    min-width: 0;
+}
+.device-card .room {
+    height: 100%;
+    padding-right: 44px !important;
+    overflow-wrap: anywhere;
+}
+.rename-device {
+    position: absolute;
+    top: 9px;
+    right: 9px;
+    width: 34px;
+    height: 34px;
+    border: 1px solid #40506a;
+    border-radius: 10px;
+    background: #273246;
+    color: #c4d5ff;
+    font-size: 19px;
+    cursor: pointer;
+}
+#advanced-controls summary {
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0;
+    padding: 4px 0;
+}
+#advanced-controls summary::-webkit-details-marker {
+    display: none;
+}
+#advanced-controls summary::after {
+    content: '⌄';
+    font-size: 22px;
+}
+#advanced-controls[open] summary::after {
+    content: '⌃';
+}
+.advanced-content {
+    margin-top: 16px;
+    display: grid;
+    gap: 10px;
+}
 </style>
 </head>
 <body>
 <main>
 <header>
     <div>
-        <h1>✦ Merlin Remote</h1>
+        <h1>Mobile Remote</h1>
         <small>Home entertainment</small>
     </div>
-    <span id="server-status" class="status">● Checking</span>
+    <a href="/settings" style="color:#91adff">⚙ Settings</a><span id="server-status" class="status">● Checking</span>
 </header>
 
 <div class="rooms">
@@ -207,11 +257,13 @@ button:focus-visible,select:focus-visible,input:focus-visible,#touchpad:focus-vi
     </div>
 </section>
 
-<button class="btn danger full" id="kill">✕ Kill All Apps</button>
-<button class="btn danger full" id="both-off" style="margin-top:12px">⏻ Both TVs Off</button>
+<details class="panel" id="advanced-controls">
+<summary class="section-title">Advanced controls</summary>
+<div class="advanced-content"><input type="text" id="tv-text" placeholder="Type on TV"><button class="btn full" id="send-text">Send text</button><button class="btn full" id="list-apps">Find installed apps</button><select id="installed" aria-label="Installed apps"></select><button class="btn full" id="launch-app">Launch selected app</button><button class="btn full" id="favorite-app">Save app shortcut</button><div id="favorites"></div><button class="btn full" id="macro">Run key macro</button></div></details><button class="btn danger full" id="kill">✕ Kill All Apps</button>
+<button class="btn danger full" id="both-off" style="margin-top:12px">⏻ All TVs Off</button>
 
 <p id="feedback" aria-live="polite"></p>
-<footer>✦ Powered by Merlin · v2.0</footer>
+<footer>Mobile Remote · v0.5 preview</footer>
 </main>
 
 
@@ -290,12 +342,12 @@ let deviceBusy = false;
 const discoveryPanel = document.createElement('section');
 discoveryPanel.innerHTML = `
     <h3>Discovered Devices</h3>
-    <button id="scan-network">Scan Network</button>
+    <button class="btn" id="scan-network">Scan Network</button>
     <div id="scan-status">Discovering devices...</div>
     <div id="mobile-devices"></div>
 `;
 
-document.body.prepend(discoveryPanel);
+discoveryPanel.className = "panel"; document.querySelector("header").after(discoveryPanel);
 
 const live = {};
 const sleeps = {};
@@ -843,7 +895,67 @@ async function refreshDevices() {
                 }
             };
 
-            container.append(button);
+            const card = document.createElement('div');
+            card.className = 'device-card';
+            card.append(button);
+
+            if (connected && device.identity) {
+                const rename = document.createElement('button');
+                rename.className = 'rename-device';
+                rename.textContent = '✎';
+                rename.title = 'Rename device';
+                rename.setAttribute('aria-label',
+                    'Rename ' + device.name);
+
+                rename.onclick = async event => {
+                    event.stopPropagation();
+
+                    const value = prompt(
+                        'Enter a name for this TV',
+                        device.name
+                    );
+
+                    if (value === null) return;
+
+                    const name = value.trim();
+
+                    if (!name || name.length > 64) {
+                        alert('Enter a name of 1–64 characters');
+                        return;
+                    }
+
+                    try {
+                        const response = await fetch('/api/rename', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json'
+                            },
+                            body: JSON.stringify({tv:id,name})
+                        });
+
+                        const result = await response.json();
+
+                        if (!response.ok || !result.ok) {
+                            throw Error(result.error || 'Rename failed');
+                        }
+
+                        devices[id].name = name;
+
+                        if (tv === id) {
+                            $('sleep-room').textContent = name;
+                        }
+
+                        await refreshDevices();
+
+                    } catch(error) {
+                        alert(error.message);
+                    }
+                };
+
+                card.append(rename);
+            }
+
+            container.append(card);
         }
 
         if (!rooms.includes(tv)) {
@@ -882,6 +994,12 @@ $('scan-network').onclick = async () => {
     setTimeout(refreshDevices, 1000);
 };
 
+$('send-text').onclick=()=>send('/api/text',{text:$('tv-text').value});
+$('list-apps').onclick=async()=>{if(!tv)return;try{const r=await fetch('/api/apps?tv='+encodeURIComponent(tv));const j=await r.json();if(!r.ok)throw Error(j.error);$('installed').replaceChildren(...j.packages.map(p=>new Option(p,p)));}catch(e){$('feedback').textContent=e.message}};
+$('launch-app').onclick=()=>send('/api/launch',{package:$('installed').value});
+function favorites(){const list=JSON.parse(localStorage.getItem('favorite-apps')||'[]');$('favorites').replaceChildren();for(const p of list){const b=document.createElement('button');b.className='btn full';b.textContent=p;b.onclick=()=>send('/api/launch',{package:p});$('favorites').append(b)}}
+$('favorite-app').onclick=()=>{const p=$('installed').value;if(!p)return;localStorage.setItem('favorite-apps',JSON.stringify([...new Set([...JSON.parse(localStorage.getItem('favorite-apps')||'[]'),p])]));favorites()};favorites();
+$('macro').onclick=()=>{const k=prompt('Comma-separated keys, e.g. home,right,ok');if(k)send('/api/macro',{keys:k.split(',').map(x=>x.trim())})};
 refreshDevices();
 setInterval(refreshDevices, 5000);
 
