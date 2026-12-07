@@ -1,3 +1,5 @@
+from remote_logging import debug_print
+from remote_logging import debug_enabled
 #!/usr/bin/env python3
 import json, os, subprocess, threading, time
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
@@ -7,6 +9,16 @@ TVS = {'living': os.environ.get('TV_ADB', '192.168.0.102:5555'), 'bedroom': os.e
 PORT = int(os.environ.get('PORT', '8768'))
 ROOT = Path(__file__).resolve().parent
 LOCK = threading.Lock()
+VOLUME_REQUEST_LOCKS = {}
+VOLUME_REQUEST_GUARD = threading.Lock()
+
+
+def volume_request_lock(address):
+    with VOLUME_REQUEST_GUARD:
+        return VOLUME_REQUEST_LOCKS.setdefault(
+            address, threading.Lock()
+        )
+
 KEYS = {'up':19,'down':20,'left':21,'right':22,'ok':23,'back':4,'home':3,'menu':82,'volume_up':24,'volume_down':25,'mute':164,'power':26,'play_pause':85,'rewind':89,'forward':90,'input':178,'settings':176,'channel_up':166,'channel_down':167}
 APPS = {
     'living': {
@@ -95,6 +107,16 @@ def sleep_worker():
         time.sleep(1)
 
 class Handler(SimpleHTTPRequestHandler):
+
+    def log_request(self, code="-", size="-"):
+        try:
+            error = int(code) >= 400
+        except (TypeError, ValueError):
+            error = True
+
+        if error or debug_enabled():
+            super().log_request(code, size)
+
     def __init__(self,*a,**kw): super().__init__(*a,directory=str(ROOT),**kw)
     def do_POST(self):
 
@@ -116,15 +138,26 @@ class Handler(SimpleHTTPRequestHandler):
                     raise ValueError("TV not configured")
 
                 if self.path == "/api/volume":
-                    actual = live_tv.set_volume(
-                        tv, data.get("volume")
-                    )
+                    volume_lock = volume_request_lock(TVS[tv])
 
-                    return self.reply(200, {
-                        "ok": True,
-                        "message": "Volume command completed",
-                        **actual
-                    })
+                    if not volume_lock.acquire(blocking=False):
+                        return self.reply(429, {
+                            "ok": False,
+                            "message": "Volume adjustment already in progress"
+                        })
+
+                    try:
+                        actual = live_tv.set_volume(
+                            tv, data.get("volume")
+                        )
+
+                        return self.reply(200, {
+                            "ok": True,
+                            "message": "Volume command completed",
+                            **actual
+                        })
+                    finally:
+                        volume_lock.release()
 
                 if self.path == "/api/navigation":
                     live_tv.navigate(
@@ -218,7 +251,7 @@ class Handler(SimpleHTTPRequestHandler):
                         f'Failed to launch {app} on {tv}: {output.strip()}'
                     )
 
-                print(f'Launched {app} on {tv}: {component}', flush=True)
+                debug_print(f'Launched {app} on {tv}: {component}', flush=True)
 
                 return self.reply(200, {
                     'ok': True,

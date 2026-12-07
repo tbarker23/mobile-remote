@@ -1,3 +1,4 @@
+from remote_logging import debug_print
 import adb_manager
 import re
 import time
@@ -367,6 +368,11 @@ def live_status(tv):
         STATUS_LOCKS[tv].release()
 
 
+# Remember observed volume capabilities per device/output.
+VOLUME_CAPABILITIES = {}
+VOLUME_STEPS = {}
+
+
 def set_volume(tv, percent):
     if type(percent) is not int or not 0 <= percent <= 100:
         raise ValueError("Invalid volume")
@@ -378,60 +384,138 @@ def set_volume(tv, percent):
                 adb(tv, "shell", "dumpsys", "audio")
             ))
 
-        current = read_volume()
-
-        if current["volume_index"] is None:
-            raise RuntimeError("Current volume unavailable")
-
-        low = current["volume_min"]
-        high = current["volume_max"]
-
-        target = round(low + percent*(high-low)/100)
-
-        # Confirmed increments from actual device testing.
-        step = 2 if tv == "living" else 1
-
         try:
-            for attempt in range(25):
-                actual = current["volume_index"]
-                difference = target - actual
+            current = read_volume()
 
-                if abs(difference) <= step / 2:
+            if current["volume_index"] is None:
+                raise RuntimeError("Current volume unavailable")
+
+            low = current["volume_min"]
+            high = current["volume_max"]
+            target = round(low + percent * (high-low)/100)
+
+            output = str(
+                current.get("audio_output") or ""
+            ).lower()
+
+            arc = "arc" in output or "hdmi" in output
+            profile = (tv, output)
+
+            mode = VOLUME_CAPABILITIES.get(profile)
+
+            if arc:
+                mode = "keyevent"
+
+            if current["volume_index"] == target:
+                return current
+
+            # Native absolute volume for compatible outputs.
+            if mode != "keyevent":
+                try:
+                    checked(adb(
+                        tv, "shell", "cmd", "media_session",
+                        "volume", "--stream", "3",
+                        "--set", str(target)
+                    ))
+
+                    time.sleep(1)
+                    current = read_volume()
+
+                    if current["volume_index"] is None:
+                        raise RuntimeError("Volume unavailable")
+
+                    if abs(current["volume_index"] - target) <= 1:
+                        VOLUME_CAPABILITIES[profile] = "absolute"
+                        debug_print(
+                            f"Volume {tv}: native absolute "
+                            f"{current['volume_index']}",
+                            flush=True
+                        )
+                        return current
+
+                except Exception as exc:
+                    print(
+                        f"Volume {tv}: native unavailable: {exc}",
+                        flush=True
+                    )
+                    current = read_volume()
+
+                VOLUME_CAPABILITIES[profile] = "keyevent"
+
+            # ARC/CEC and incompatible absolute-volume devices.
+            step = 2 if arc else VOLUME_STEPS.get(profile, 1)
+            deadline = time.monotonic() + 8
+            remaining = 5 if arc else 12
+            previous_direction = None
+
+            debug_print(
+                f"Volume {tv}: output={output}, "
+                f"mode=keyevent, target={target}",
+                flush=True
+            )
+
+            for attempt in range(1 if arc else 4):
+                if time.monotonic() >= deadline or remaining <= 0:
                     break
 
-                key = "24" if difference > 0 else "25"
+                actual = current["volume_index"]
+
+                if actual is None:
+                    break
+
+                difference = target - actual
+
+                if abs(difference) <= max(1, step/2):
+                    break
+
+                direction = 1 if difference > 0 else -1
+
+                if (previous_direction is not None
+                        and direction != previous_direction):
+                    break
+
+                previous_direction = direction
+                key = "24" if direction > 0 else "25"
 
                 count = min(
-                    5,
+                    5 if arc else 4, remaining,
                     max(1, round(abs(difference)/step))
                 )
 
-                # Individual key events for Fire TV compatibility.
-                command = "; ".join(
-                    "input keyevent " + key
-                    for _ in range(count)
-                )
-
-                checked(adb(tv, "shell", command))
-
-                time.sleep(0.35)
-
-                updated = read_volume()
-
-                if updated["volume_index"] is None:
-                    raise RuntimeError("Volume readback unavailable")
-
-                if updated["volume_index"] == actual:
-                    raise RuntimeError(
-                        "TV volume did not respond to key events"
+                # Batch ARC key events into one Android process.
+                if arc:
+                    command = "input keyevent " + " ".join(
+                        [key] * count
+                    )
+                else:
+                    command = "; ".join(
+                        "input keyevent " + key
+                        for _ in range(count)
                     )
 
-                current = updated
+                checked(adb(tv, "shell", command))
+                remaining -= count
 
-                print(
-                    f"Volume {tv}: {actual} -> "
-                    f"{current['volume_index']} "
-                    f"(target {target})",
+                time.sleep(0.5)
+                updated = read_volume()
+
+                new_index = updated["volume_index"]
+
+                if new_index is None:
+                    break
+
+                current = updated
+                movement = new_index - actual
+
+                if movement == 0 or movement * direction < 0:
+                    break
+
+                step = max(1, abs(movement)/count)
+                VOLUME_STEPS[profile] = step
+
+                debug_print(
+                    f"Volume {tv}: {actual} -> {new_index}, "
+                    f"target={target}, keys={count}, step={step}",
                     flush=True
                 )
 
@@ -439,6 +523,7 @@ def set_volume(tv, percent):
 
         finally:
             invalidate(tv)
+
 
 
 def navigate(tv, key, count):

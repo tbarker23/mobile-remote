@@ -38,3 +38,9 @@ original/
 
 # OS files
 .DS_Store
+
+.debug-state.json
+
+.debug-state.tmp
+
+*.bak.*

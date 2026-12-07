@@ -1,3 +1,4 @@
+from remote_logging import debug_print
 import ipaddress
 import subprocess
 import xml.etree.ElementTree as ET
@@ -19,7 +20,7 @@ def discover():
     if network.num_addresses > 4096:
         raise RuntimeError(f"Network too large: {network}")
 
-    print(f"Scanning {network}", flush=True)
+    debug_print(f"Scanning {network}", flush=True)
 
     result = subprocess.check_output([
         "nmap",

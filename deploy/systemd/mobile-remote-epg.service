@@ -1,0 +1,16 @@
+[Unit]
+Description=Mobile Remote EPG Refresh
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=tbarker
+WorkingDirectory=/home/tbarker/mobile-remote
+ExecStart=/usr/bin/python3 /home/tbarker/mobile-remote/epg.py refresh
+Nice=15
+IOSchedulingClass=idle
+MemoryMax=150M
+TimeoutStartSec=900
+NoNewPrivileges=true
+PrivateTmp=true

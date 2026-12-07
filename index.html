@@ -162,6 +162,12 @@ body{background:radial-gradient(ellipse at top,#25334d,#10141d 55%);padding-top:
     
 </div>
 
+
+<a href="/guide" class="btn full"
+   style="display:flex;align-items:center;justify-content:center;margin:12px 0">
+    ▤ Live TV Guide
+</a>
+
 <section class="panel">
     <p class="section-title">Now Playing</p>
     <div class="now-playing">
@@ -358,6 +364,8 @@ let liveBusy = false;
 let sleepBusy = false;
 let volumeDragging = false;
 let volumePending = false;
+let volumeTimer = null;
+const VOLUME_DEBOUNCE_MS = 250;
 let pending = 0;
 let refreshTimer;
 
@@ -420,6 +428,8 @@ function choose(room) {
     $('sleep-duration').value =
         allowed.includes(saved) ? saved : '60';
 
+    clearTimeout(volumeTimer);
+    volumeTimer = null;
     volumeDragging = false;
     $('feedback').textContent = '';
 
@@ -488,7 +498,7 @@ function renderLive() {
         $('current-logo').src = '/assets/'+d.app+'.svg';
     }
 
-    if (volumeDragging === false && volumePending === false) {
+    if (!volumeDragging && !volumePending && volumeTimer === null) {
         $('volume').disabled =
             d.online === false || Number.isFinite(d.volume) === false;
 
@@ -569,22 +579,45 @@ $('volume').addEventListener('input',() => {
     $('volume-number').textContent = $('volume').value+'%';
 });
 
-$('volume').addEventListener('change',async () => {
+$('volume').addEventListener('change',() => {
+    if (volumePending || !tv) return;
+
     const room = tv;
     const value = Number($('volume').value);
 
-    volumeDragging = false;
-    volumePending = true;
-    $('volume').disabled = true;
+    clearTimeout(volumeTimer);
+    volumeDragging = true;
 
-    const result = await send('/api/volume',{volume:value},room);
+    volumeTimer = setTimeout(async () => {
+        volumeTimer = null;
 
-    if (result) live[room] = {...live[room],...result};
+        if (tv !== room || volumePending) {
+            volumeDragging = false;
+            renderLive();
+            return;
+        }
 
-    volumePending = false;
-    volumeDragging = false;
-    renderLive();
-    refreshLive();
+        volumePending = true;
+        volumeDragging = false;
+        $('volume').disabled = true;
+
+        try {
+            const result = await send(
+                '/api/volume',
+                {volume:value},
+                room
+            );
+
+            if (result && result.ok !== false) {
+                live[room] = {...live[room],...result};
+            }
+        } finally {
+            volumePending = false;
+            volumeDragging = false;
+            renderLive();
+            refreshLive();
+        }
+    }, VOLUME_DEBOUNCE_MS);
 });
 
 $('volume').addEventListener('blur',() => {

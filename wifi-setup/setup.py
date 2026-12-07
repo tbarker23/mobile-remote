@@ -1,3 +1,16 @@
+
+import sys as _logging_sys
+import logging as _remote_logging
+from pathlib import Path as _LoggingPath
+
+_logging_sys.path.insert(
+    0, str(_LoggingPath(__file__).resolve().parent.parent)
+)
+
+from remote_logging import RequestFilter
+
+_remote_logging.getLogger("werkzeug").addFilter(RequestFilter())
+
 import os
 import time
 import html

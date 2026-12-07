@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10141d">
+<title>Live TV Guide</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,sans-serif;background:#10141d;color:#edf2fa}
+*{box-sizing:border-box}
+body{margin:0;padding:20px 14px;background:radial-gradient(ellipse at top,#25334d,#10141d 55%);min-height:100vh}
+main{max-width:1400px;margin:auto}
+a{color:#91adff;text-decoration:none}
+h1{font-size:26px;margin:16px 0 4px}
+small{color:#96a4b9}
+button,input{font:inherit;color:inherit;background:#273246;border:1px solid #40506a;border-radius:10px;padding:10px}
+button{cursor:pointer;touch-action:manipulation}
+button.active{background:#315bd8;border-color:#6489ff}
+.toolbar{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin:14px 0}
+#search{width:100%;margin-bottom:12px}
+#guide{overflow:auto;max-height:68vh;border:1px solid #38455b;border-radius:14px}
+.guide-row{display:flex;width:max-content;min-height:70px;border-bottom:1px solid #354054}
+.channel{position:sticky;left:0;z-index:2;width:100px;flex-shrink:0;padding:10px;background:#1a2230;border-right:1px solid #40506a;display:flex;flex-direction:column;justify-content:center;font-size:13px;font-weight:700}
+.channel small{font-size:10px;margin-top:5px}
+.timeline{position:relative;flex-shrink:0;width:900px;min-height:70px;background:#151d29}
+.program{position:absolute;top:3px;bottom:3px;overflow:hidden;padding:8px;text-align:left;border-radius:7px;background:#273246;font-size:13px}
+.program.sports{background:#21453c}
+.program.movie{background:#493650}
+.program.live{border-color:#75e3b2}
+.program strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.program small{display:block;margin-top:5px;font-size:10px}
+.time-label{position:absolute;top:18px;font-size:12px;padding-left:8px}
+.header-row{position:sticky;top:0;z-index:5}
+.header-row .timeline{background:#1a2230}
+dialog{width:min(92vw,480px);border:1px solid #40506a;background:#1a2230;color:#edf2fa;border-radius:18px;padding:22px}
+dialog::backdrop{background:#000a}
+dialog p{line-height:1.6}
+#status{font-size:12px;color:#96a4b9}
+#window{font-size:12px}
+.now-line{position:absolute;top:0;bottom:0;width:2px;background:#75e3b2;z-index:1;pointer-events:none}
+
+.program.has-live {
+    padding-bottom: 25px;
+}
+.live-tune {
+    position: absolute;
+    right: 5px;
+    bottom: 4px;
+    z-index: 3;
+    padding: 3px 8px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.2;
+    background: #142b26;
+    border: 1px solid #75e3b255;
+    border-radius: 6px;
+    color: #edf2fa;
+    cursor: pointer;
+}
+.live-tune:hover {
+    background: #315bd8;
+}
+</style>
+</head>
+<body>
+<main>
+<a href="/">← Remote</a>
+<h1>Live TV Guide</h1><a href="/channels">Manage channels</a>
+<small id="subtitle">Loading listings...</small>
+
+<div class="toolbar">
+<button id="prev">‹</button>
+<button id="now">Now</button>
+<button id="next">›</button>
+<span id="window"></span>
+<div style="margin-left:auto;display:flex;
+            align-items:center;gap:8px">
+    <label for="guide-tv" style="font-size:13px">
+        📺 Send to:
+    </label>
+    <select id="guide-tv"
+        style="padding:10px;border-radius:10px;
+        background:#273246;color:#edf2fa;
+        border:1px solid #40506a;font:inherit;
+        max-width:220px">
+        <option value="">Loading TVs...</option>
+    </select>
+</div>
+
+</div>
+
+<div class="toolbar" id="filters">
+<button data-filter="All" class="active">All</button>
+<button data-filter="Local">Local</button>
+<button data-filter="Sports">Sports</button>
+<button data-filter="Movies">Movies</button>
+<button data-filter="News">News</button>
+</div>
+
+<input id="search" type="search" placeholder="Search channels, shows or teams">
+<div id="guide"></div>
+<p id="status"></p>
+
+<dialog id="details">
+<small id="detail-channel"></small>
+<h2 id="detail-title"></h2>
+<small id="detail-time"></small>
+<p id="detail-description"></p>
+<button id="close">Close</button>
+</dialog>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const HOURS=3, WIDTH=900, WINDOW=HOURS*3600;
+let channels=[],programs=[],filter='All',requestId=0;
+const currentTime=()=>Math.floor(Date.now()/1000);
+const currentWindow=()=>Math.floor(currentTime()/1800)*1800;
+let start=currentWindow();
+
+function formatTime(t){
+    return new Date(t*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+}
+
+async function api(path){
+    const r=await fetch(path,{cache:'no-store'});
+    const d=await r.json();
+    if(!r.ok||d.ok===false)throw Error(d.error||'Request failed');
+    return d;
+}
+
+function isSports(p,c){
+    return c.category==='Sports'||/sport|football|basketball|baseball|hockey|golf|soccer|tennis|racing|wrestling/i.test(p.category||'');
+}
+
+function isMovie(p){
+    return /movie|film/i.test(p.category||'');
+}
+
+function showDetails(p,c){
+    $('detail-channel').textContent=c.name;
+    $('detail-title').textContent=p.title;
+    $('detail-time').textContent=formatTime(p.start)+' – '+formatTime(p.stop);
+    $('detail-description').textContent=p.description||'No description available.';
+    $('details').showModal();
+}
+
+function makeRow(name,category){
+    const row=document.createElement('div');
+    row.className='guide-row';
+    const channel=document.createElement('div');
+    channel.className='channel';
+    channel.textContent=name;
+    if(category){
+        const small=document.createElement('small');
+        small.textContent=category;
+        channel.append(small);
+    }
+    const timeline=document.createElement('div');
+    timeline.className='timeline';
+    row.append(channel,timeline);
+    return {row,timeline};
+}
+
+
+
+
+async function loadGuideDevices(){
+    const select = $('guide-tv');
+
+    try{
+        const data = await api('/api/devices');
+        const devices = Array.isArray(data)
+            ? data : (data.devices || []);
+
+        const saved = localStorage.getItem('guide-selected-tv');
+        const previous = select.value;
+
+        select.replaceChildren();
+
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = 'Select TV';
+        select.append(placeholder);
+
+        for(const d of devices){
+            const address = d.address || d.tv || d.id;
+            if(!address) continue;
+
+            const option = document.createElement('option');
+            option.value = address;
+            option.textContent = d.name || d.label || address;
+            select.append(option);
+        }
+
+        const preferred = previous || saved;
+
+        if(preferred && [...select.options].some(
+            o => o.value === preferred
+        )){
+            select.value = preferred;
+        }else if(select.options.length > 1){
+            select.selectedIndex = 1;
+        }else{
+            placeholder.textContent = 'No TVs found';
+        }
+
+        if(select.value){
+            localStorage.setItem(
+                'guide-selected-tv', select.value
+            );
+        }
+
+    }catch(e){
+        select.replaceChildren(new Option('TVs unavailable',''));
+    }
+}
+
+$('guide-tv').onchange = ()=>{
+    localStorage.setItem(
+        'guide-selected-tv', $('guide-tv').value
+    );
+};
+
+$('guide-tv').addEventListener('focus', loadGuideDevices);
+
+async function tuneLive(channel, button){
+    const tv = $('guide-tv').value;
+
+    if(!tv){
+        $('guide-tv').focus();
+        $('status').textContent = 'Select a TV first.';
+        return;
+    }
+
+    button.disabled = true;
+    button.textContent = 'Tuning…';
+
+    try{
+        const r = await fetch('/api/epg/watch',{
+            method:'POST',
+            headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({tv,channel})
+        });
+
+        const d = await r.json();
+
+        if(!r.ok || !d.ok)
+            throw Error(d.error || 'Tune failed');
+
+        button.textContent = '✓ Sent';
+
+    }catch(e){
+        button.textContent = 'Retry';
+        alert(e.message);
+    }finally{
+        setTimeout(()=>{
+            button.disabled = false;
+            button.textContent = '🔴 Live';
+        },2000);
+    }
+}
+
+function render(){
+    const guide=$('guide');
+    guide.replaceChildren();
+    const search=$('search').value.toLowerCase().trim();
+    const end=start+WINDOW;
+    const header=makeRow('Channel','');
+    header.row.classList.add('header-row');
+
+    for(let t=start;t<end;t+=1800){
+        const label=document.createElement('div');
+        label.className='time-label';
+        label.style.left=((t-start)/WINDOW*WIDTH)+'px';
+        label.textContent=formatTime(t);
+        header.timeline.append(label);
+    }
+
+    guide.append(header.row);
+    let count=0;
+
+    for(const c of channels){
+        const items=programs.filter(p=>{
+            if(p.channel_id!==c.id)return false;
+            if(filter==='Sports'&&!isSports(p,c))return false;
+            if(filter==='Movies'&&!isMovie(p))return false;
+            if(['Local','News'].includes(filter)&&c.category!==filter)return false;
+            return !search||[c.name,p.title,p.description].join(' ').toLowerCase().includes(search);
+        });
+
+        if(!items.length)continue;
+        count++;
+
+        const {row,timeline}=makeRow(c.name,c.category);
+
+        for(const p of items){
+            const left=Math.max(p.start,start);
+            const right=Math.min(p.stop,end);
+            if(right<=left)continue;
+
+            const b=document.createElement('button');
+            b.className='program';
+
+            if(isSports(p,c))b.classList.add('sports');
+            else if(isMovie(p))b.classList.add('movie');
+
+            if(p.start<=currentTime()&&p.stop>currentTime())b.classList.add('live');
+
+            b.style.left=((left-start)/WINDOW*WIDTH)+'px';
+            b.style.width=Math.max(1,(right-left)/WINDOW*WIDTH-3)+'px';
+
+            const title=document.createElement('strong');
+            title.textContent=p.title;
+
+            const time=document.createElement('small');
+            time.textContent=formatTime(p.start)+' – '+formatTime(p.stop);
+
+            b.append(title,time);
+            b.onclick=()=>showDetails(p,c);
+
+            timeline.append(b);
+
+            if(p.start <= currentTime() &&
+               p.stop > currentTime()){
+
+                b.classList.add('has-live');
+
+                const live = document.createElement('button');
+                live.className = 'live-tune';
+                live.textContent = '🔴 Live';
+                live.title = 'Tune to '+c.name;
+
+                live.style.left =
+                    Math.max(
+                        (left-start)/WINDOW*WIDTH+2,
+                        (right-start)/WINDOW*WIDTH-66
+                    )+'px';
+
+                live.style.right = 'auto';
+
+                live.onclick = async e => {
+                    e.stopPropagation();
+                    try{
+                        await tuneLive(c.name,live);
+                    }catch(err){
+                        alert(err.message);
+                    }
+                };
+
+                timeline.append(live);
+            }
+
+        }
+
+        const now=currentTime();
+        if(now>=start&&now<end){
+            const line=document.createElement('div');
+            line.className='now-line';
+            line.style.left=((now-start)/WINDOW*WIDTH)+'px';
+            timeline.append(line);
+        }
+
+        guide.append(row);
+    }
+
+    $('status').textContent=count?`${count} channels displayed`:'No matching listings.';
+}
+
+async function load(){
+    const id=++requestId;
+    $('window').textContent=new Date(start*1000).toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'})+' · '+formatTime(start)+' – '+formatTime(start+WINDOW);
+    $('status').textContent='Loading...';
+
+    try{
+        const d=await api(`/api/epg/programs?start=${start}&hours=${HOURS}`);
+        if(id!==requestId)return;
+        programs=d.programs;
+        render();
+    }catch(e){
+        if(id===requestId)$('status').textContent=e.message;
+    }
+}
+
+$('prev').onclick=()=>{start=Math.max(currentWindow(),start-WINDOW);load()};
+$('next').onclick=()=>{start=Math.min(currentWindow()+45*3600,start+WINDOW);load()};
+$('now').onclick=()=>{start=currentWindow();load()};
+$('search').oninput=render;
+$('close').onclick=()=>$('details').close();
+
+document.querySelectorAll('[data-filter]').forEach(b=>{
+    b.onclick=()=>{
+        filter=b.dataset.filter;
+        document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x===b));
+        render();
+    };
+});
+
+async function init(){
+    try{
+        const status=await api('/api/epg/status');
+        const data=await api('/api/epg/channels');
+        channels=data.channels;
+        $('subtitle').textContent=`${status.market} · ${channels.length} channels`;
+        await load();
+    }catch(e){
+        $('status').textContent=e.message;
+    }
+}
+
+loadGuideDevices();
+init();
+</script>
+</body>
+</html>
