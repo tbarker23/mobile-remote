@@ -44,3 +44,8 @@ original/
 .debug-state.tmp
 
 *.bak.*
+
+# Local backups
+backups/
+*.bak
+*.bak-*
