@@ -223,10 +223,23 @@ class Handler(SimpleHTTPRequestHandler):
                 if not component:
                     raise ValueError(f'Unknown app: {app}')
 
+                
                 category = 'android.intent.category.LEANBACK_LAUNCHER'
 
-                if tv == 'bedroom' and app == 'prime':
-                    category = 'android.intent.category.LAUNCHER'
+                if app == 'prime':
+                    packages = adb(
+                        tv, 'shell', 'pm', 'list', 'packages'
+                    ).stdout.splitlines()
+
+                    if 'package:com.amazon.firebat' in packages:
+                        component = 'com.amazon.firebat/com.amazon.pyrocore.IgnitionActivity'
+
+                    elif 'package:com.amazon.avod' in packages:
+                        component = 'com.amazon.avod/.client.activity.SplashScreenActivity'
+                        category = 'android.intent.category.LAUNCHER'
+
+                    elif 'package:com.amazon.amazonvideo.livingroom' in packages:
+                        component = 'com.amazon.amazonvideo.livingroom/com.amazon.ignition.IgnitionActivity'
 
                 result = adb(
                     tv, 'shell', 'am', 'start', '-W',

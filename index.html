@@ -263,9 +263,112 @@ body{background:radial-gradient(ellipse at top,#25334d,#10141d 55%);padding-top:
     </div>
 </section>
 
+
+<section class="panel" id="keyboard-panel">
+    <div class="section-title">⌨ Keyboard</div>
+
+    <input
+        type="text"
+        id="tv-text"
+        placeholder="Search YouTube or type on TV..."
+        enterkeyhint="search"
+        autocomplete="off"
+        autocorrect="off"
+        autocapitalize="off"
+        spellcheck="false"
+        maxlength="200"
+        style="width:100%;box-sizing:border-box;
+               padding:14px;border-radius:12px;
+               font-size:16px;margin:10px 0;
+               background:rgba(255,255,255,.08);
+               border:1px solid rgba(255,255,255,.15);
+               color:white;"
+    >
+
+    <button class="btn full" id="youtube-search"
+        style="background:#dc2626;color:white;
+               font-weight:700;margin-bottom:10px;">
+        ▶ Search YouTube
+    </button>
+
+    <div class="row">
+        <button class="btn" id="send-text">Send Text</button>
+        <button class="btn" id="tv-backspace">⌫ Backspace</button>
+        <button class="btn" id="clear-text">Clear</button>
+    </div>
+</section>
+
+
+<section class="panel" id="message-panel">
+    <div class="section-title">✉ TV Messages</div>
+
+    <div style="display:grid;gap:10px;margin-top:12px;">
+
+        <input
+            id="message-title"
+            type="text"
+            placeholder="Sender name"
+            value="Tommy"
+            maxlength="50"
+            style="width:100%;box-sizing:border-box;
+                   padding:13px;border-radius:12px;
+                   font-size:16px;background:rgba(255,255,255,.08);
+                   border:1px solid rgba(255,255,255,.15);
+                   color:white;"
+        >
+
+        <input
+            id="message-text"
+            type="text"
+            placeholder="Enter a message..."
+            maxlength="300"
+            enterkeyhint="send"
+            autocomplete="off"
+            style="width:100%;box-sizing:border-box;
+                   padding:14px;border-radius:12px;
+                   font-size:16px;background:rgba(255,255,255,.08);
+                   border:1px solid rgba(255,255,255,.15);
+                   color:white;"
+        >
+
+        <select id="message-duration"
+                aria-label="Message display duration"
+                style="width:100%;font-size:16px;">
+            <option value="5">Dismiss after 5 seconds</option>
+            <option value="10" selected>Dismiss after 10 seconds</option>
+            <option value="15">Dismiss after 15 seconds</option>
+            <option value="30">Dismiss after 30 seconds</option>
+            <option value="0">Leave open</option>
+        </select>
+
+        <button class="btn primary full" id="message-send">
+            ✉ Send Message
+        </button>
+
+        <div class="row">
+            <button class="btn" id="message-all">
+                Send to All Fire TVs
+            </button>
+            <button class="btn" id="message-clear">
+                Clear
+            </button>
+        </div>
+
+        <div id="message-status"
+             aria-live="polite"
+             style="font-size:13px;text-align:center;color:#75e3b2;">
+        </div>
+
+        <div style="font-size:12px;opacity:.65;text-align:center;">
+            Opens the Fire TV Notification Center
+        </div>
+
+    </div>
+</section>
+
 <details class="panel" id="advanced-controls">
 <summary class="section-title">Advanced controls</summary>
-<div class="advanced-content"><input type="text" id="tv-text" placeholder="Type on TV"><button class="btn full" id="send-text">Send text</button><button class="btn full" id="list-apps">Find installed apps</button><select id="installed" aria-label="Installed apps"></select><button class="btn full" id="launch-app">Launch selected app</button><button class="btn full" id="favorite-app">Save app shortcut</button><div id="favorites"></div><button class="btn full" id="macro">Run key macro</button></div></details><button class="btn danger full" id="kill">✕ Kill All Apps</button>
+<div class="advanced-content"><button class="btn full" id="list-apps">Find installed apps</button><select id="installed" aria-label="Installed apps"></select><button class="btn full" id="launch-app">Launch selected app</button><button class="btn full" id="favorite-app">Save app shortcut</button><div id="favorites"></div><button class="btn full" id="macro">Run key macro</button></div></details><button class="btn danger full" id="kill">✕ Kill All Apps</button>
 <button class="btn danger full" id="both-off" style="margin-top:12px">⏻ All TVs Off</button>
 
 <p id="feedback" aria-live="polite"></p>
@@ -1027,7 +1130,138 @@ $('scan-network').onclick = async () => {
     setTimeout(refreshDevices, 1000);
 };
 
-$('send-text').onclick=()=>send('/api/text',{text:$('tv-text').value});
+
+async function searchYouTube() {
+    const input = $('tv-text');
+    const query = input.value.trim();
+
+    if (!query) {
+        input.focus();
+        return;
+    }
+
+    input.blur();
+
+    const button = $('youtube-search');
+    if (button.disabled) return;
+
+    button.disabled = true;
+    button.textContent = 'Searching...';
+
+    try {
+        await send('/api/text', {
+            mode: 'youtube',
+            text: query
+        });
+    } finally {
+        button.disabled = false;
+        button.textContent = '▶ Search YouTube';
+    }
+}
+
+$('youtube-search').onclick = searchYouTube;
+
+$('send-text').onclick = () => {
+    const input = $('tv-text');
+    if (!input.value) {
+        input.focus();
+        return;
+    }
+    input.blur();
+    send('/api/text', {text: input.value});
+};
+
+$('tv-backspace').onclick = () => {
+    send('/api/text', {mode: 'backspace'});
+};
+
+$('clear-text').onclick = () => {
+    $('tv-text').value = '';
+    $('tv-text').focus();
+};
+
+$('tv-text').addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        event.stopPropagation();
+        searchYouTube();
+    }
+});
+
+
+async function sendTVMessage(all = false) {
+    const title = $('message-title').value.trim() || 'Tommy';
+    const message = $('message-text').value.trim();
+    const duration = Number($('message-duration').value);
+    const status = $('message-status');
+
+    if (!message) {
+        $('message-text').focus();
+        return;
+    }
+
+    if (all && !confirm('Send this message to every connected Fire TV?')) {
+        return;
+    }
+
+    if ($('message-send').disabled) return;
+
+    $('message-text').blur();
+    $('message-send').disabled = true;
+    $('message-all').disabled = true;
+
+    status.style.color = '#75e3b2';
+    status.textContent = 'Sending message...';
+
+    try {
+        localStorage.setItem('tv-message-title', title);
+
+        const result = await send('/api/message', {
+            title,
+            message,
+            duration,
+            all
+        }, all ? 'all' : tv);
+
+        if (result && result.ok) {
+            status.textContent = '✓ ' + result.message;
+
+            if (result.failed && Object.keys(result.failed).length) {
+                status.style.color = '#fbbf24';
+            }
+        } else {
+            status.style.color = '#ff8585';
+            status.textContent = $('feedback').textContent || 'Message failed';
+        }
+    } catch (error) {
+        status.style.color = '#ff8585';
+        status.textContent = error.message;
+    } finally {
+        $('message-send').disabled = false;
+        $('message-all').disabled = false;
+    }
+}
+
+$('message-title').value =
+    localStorage.getItem('tv-message-title') || 'Tommy';
+
+$('message-send').onclick = () => sendTVMessage(false);
+$('message-all').onclick = () => sendTVMessage(true);
+
+$('message-clear').onclick = () => {
+    $('message-text').value = '';
+    $('message-status').textContent = '';
+    $('message-text').focus();
+};
+
+$('message-text').addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        event.stopPropagation();
+        sendTVMessage(false);
+    }
+});
+
 $('list-apps').onclick=async()=>{if(!tv)return;try{const r=await fetch('/api/apps?tv='+encodeURIComponent(tv));const j=await r.json();if(!r.ok)throw Error(j.error);$('installed').replaceChildren(...j.packages.map(p=>new Option(p,p)));}catch(e){$('feedback').textContent=e.message}};
 $('launch-app').onclick=()=>send('/api/launch',{package:$('installed').value});
 function favorites(){const list=JSON.parse(localStorage.getItem('favorite-apps')||'[]');$('favorites').replaceChildren();for(const p of list){const b=document.createElement('button');b.className='btn full';b.textContent=p;b.onclick=()=>send('/api/launch',{package:p});$('favorites').append(b)}}

@@ -1,3 +1,4 @@
+from urllib.parse import quote as youtube_url_quote
 from urllib.parse import quote
 from remote_logging import debug_status, set_debug
 #!/usr/bin/env python3
@@ -24,6 +25,92 @@ server.TVS.clear()
 server.APPS.clear()
 
 live_tv.configure(server.TVS, server.APPS)
+
+
+
+# Mobile Remote TV notifications
+import shlex
+
+MESSAGE_LOCK = threading.Lock()
+MESSAGE_GENERATIONS = {}
+
+
+def notification_command(tv, command):
+    result = server.adb(tv, "shell", command)
+    output = (result.stdout or "") + "\n" + (result.stderr or "")
+
+    if result.returncode or re.search(
+        r"error:|exception|permission denial|unable to resolve",
+        output, re.I
+    ):
+        raise RuntimeError(output.strip() or "Notification command failed")
+
+    return output
+
+
+def dismiss_tv_notification(tv, generation):
+    try:
+        with MESSAGE_LOCK:
+            if MESSAGE_GENERATIONS.get(tv) != generation:
+                return
+
+        if tv not in server.TVS:
+            return
+
+        output = notification_command(
+            tv,
+            "dumpsys window windows | grep mCurrentFocus"
+        )
+
+        if not re.search(
+            r"com\.amazon\.tv\.notificationcenter/"
+            r"(?:com\.amazon\.tv\.notificationcenter)?"
+            r"\.NotificationCenterActivity\b",
+            output
+        ):
+            return
+
+        with MESSAGE_LOCK:
+            if MESSAGE_GENERATIONS.get(tv) != generation:
+                return
+
+            notification_command(tv, "input keyevent 4")
+
+    except Exception as exc:
+        print(f"Notification dismiss skipped on {tv}: {exc}", flush=True)
+
+
+def send_tv_notification(tv, title, message, duration):
+    if tv not in server.TVS:
+        raise ValueError("TV not connected")
+
+    with MESSAGE_LOCK:
+        generation = MESSAGE_GENERATIONS.get(tv, 0) + 1
+        MESSAGE_GENERATIONS[tv] = generation
+
+    notification_command(
+        tv,
+        "cmd notification post -t "
+        + shlex.quote(title)
+        + " remote_msg "
+        + shlex.quote(message)
+    )
+
+    time.sleep(0.5)
+
+    notification_command(
+        tv,
+        "am start -a com.amazon.tv.action.NOTIFICATION_CENTER"
+    )
+
+    if duration:
+        timer = threading.Timer(
+            duration,
+            dismiss_tv_notification,
+            args=(tv, generation)
+        )
+        timer.daemon = True
+        timer.start()
 
 
 def register_device(device):
@@ -158,6 +245,7 @@ class Handler(server.Handler):
         path = urlsplit(self.path).path
 
         if path not in (
+            "/api/message",
             "/api/scan",
             "/api/pair",
             "/api/rename",
@@ -177,6 +265,84 @@ class Handler(server.Handler):
                 self.rfile.read(length) or b"{}"
             )
 
+
+
+            if path == "/api/message":
+                title = data.get("title", "Tommy")
+                message = data.get("message", "")
+                duration = data.get("duration", 10)
+                send_all = data.get("all", False)
+
+                if not isinstance(title, str) or not 1 <= len(title.strip()) <= 50:
+                    raise ValueError("Enter a sender name up to 50 characters")
+
+                if not isinstance(message, str) or not 1 <= len(message.strip()) <= 300:
+                    raise ValueError("Enter a message up to 300 characters")
+
+                if type(duration) is not int or duration not in (0, 5, 10, 15, 30):
+                    raise ValueError("Invalid display duration")
+
+                if type(send_all) is not bool:
+                    raise ValueError("Invalid target")
+
+                if any(ord(c) < 32 for c in title + message):
+                    raise ValueError("Use single-line text")
+
+                if send_all:
+                    targets = [
+                        address for address, apps in server.APPS.copy().items()
+                        if address in server.TVS
+                        and apps.get("youtube", "").startswith(
+                            "com.amazon.firetv.youtube/"
+                        )
+                    ]
+                else:
+                    tv = data.get("tv")
+
+                    if tv not in server.TVS:
+                        raise ValueError("TV not connected")
+
+                    if not server.APPS.get(tv, {}).get("youtube", "").startswith(
+                        "com.amazon.firetv.youtube/"
+                    ):
+                        raise ValueError("Messages currently support Fire TVs only")
+
+                    targets = [tv]
+
+                if not targets:
+                    raise ValueError("No connected Fire TVs")
+
+                sent = []
+                failed = {}
+
+                for address in targets:
+                    try:
+                        send_tv_notification(
+                            address,
+                            title.strip(),
+                            message.strip(),
+                            duration
+                        )
+                        sent.append(address)
+                    except Exception as exc:
+                        failed[address] = str(exc)
+
+                if not sent:
+                    raise RuntimeError(
+                        "Message failed: " + "; ".join(failed.values())
+                    )
+
+                status = f"Message sent to {len(sent)} TV(s)"
+
+                if failed:
+                    status += f" — {len(failed)} failed"
+
+                return self.reply(200, {
+                    "ok": True,
+                    "message": status,
+                    "sent": sent,
+                    "failed": failed
+                })
 
             if path == "/api/epg/watch":
                 tv = data.get("tv")
@@ -272,6 +438,59 @@ class Handler(server.Handler):
                 if tv not in server.TVS: raise ValueError("TV not connected")
                 if path.endswith("/text"):
                     value = data.get("text","")
+                    mode = data.get("mode", "text")
+
+                    # YouTube direct search
+                    if mode == "youtube":
+                        if not isinstance(value, str) or not 1 <= len(value.strip()) <= 200:
+                            raise ValueError("Enter a search query up to 200 characters")
+
+                        component = server.APPS.get(tv, {}).get("youtube")
+
+                        if not component:
+                            raise ValueError("YouTube not configured")
+
+                        package = component.split("/")[0]
+                        query = youtube_url_quote(value.strip(), safe="").replace("%20", "+")
+                        url = f"youtube://search?query={query}"
+
+                        result = server.adb(
+                            tv, "shell",
+                            f"am start -W -a android.intent.action.VIEW -d '{url}' -p {package}"
+                        )
+
+                        output = result.stdout + "\n" + result.stderr
+
+                        if result.returncode or re.search(
+                            r"error:|exception|unable to resolve|permission denial|status: timeout",
+                            output, re.I
+                        ):
+                            raise RuntimeError(
+                                output.strip() or "YouTube search failed"
+                            )
+
+                        return self.reply(200, {
+                            "ok": True,
+                            "message": f"Searching YouTube for {value.strip()}"
+                        })
+
+                    # TV keyboard backspace
+                    if mode == "backspace":
+                        result = server.adb(
+                            tv, "shell", "input", "keyevent", "67"
+                        )
+
+                        if result.returncode:
+                            raise RuntimeError(
+                                result.stderr or "Backspace failed"
+                            )
+
+                        return self.reply(200, {
+                            "ok": True,
+                            "message": "Backspace sent"
+                        })
+
+                    # Existing generic text input
                     if not isinstance(value,str) or not re.fullmatch(r"[A-Za-z0-9 .,@_!?+:/-]{1,200}",value): raise ValueError("Use basic ASCII text, up to 200 characters")
                     result = server.adb(tv,"shell","input","text",value.replace(" ","%s"))
                 elif path.endswith("/launch"):
